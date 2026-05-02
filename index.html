@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Planet Destroyer</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: white;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            display: block;
+        }
+        
+        /* HUD UI */
+        #hud {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 80%;
+            max-width: 600px;
+            text-align: center;
+            pointer-events: none;
+            z-index: 20;
+        }
+        #health-bar-container {
+            width: 100%;
+            height: 20px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+            overflow: hidden;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            margin-top: 10px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.5);
+        }
+        #health-bar {
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, #4caf50, #8bc34a);
+            transition: width 0.2s, background 0.5s;
+        }
+        #health-text {
+            font-size: 1.2rem;
+            font-weight: bold;
+            text-shadow: 0 0 10px rgba(0,0,0,0.8);
+            letter-spacing: 2px;
+            transition: color 0.5s;
+        }
+        #planet-name {
+            font-size: 0.9rem;
+            color: #aaa;
+            margin-bottom: 5px;
+        }
+
+        /* Tools UI */
+        #ui-container {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 12px;
+            background: rgba(10, 10, 10, 0.85);
+            padding: 15px 25px;
+            border-radius: 50px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            z-index: 10;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.6);
+        }
+        .tool-btn {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #ccc;
+            padding: 12px 20px;
+            border-radius: 25px;
+            cursor: pointer;
+            font-size: 24px;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            outline: none;
+            min-width: 60px;
+        }
+        .tool-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+            transform: translateY(-3px);
+        }
+        .tool-btn.active {
+            background: #d32f2f;
+            color: white;
+            box-shadow: 0 0 15px rgba(211, 47, 47, 0.6);
+            border-color: #ff5252;
+        }
+        .tool-btn.alien-active {
+            background: #7b1fa2;
+            box-shadow: 0 0 15px rgba(123, 31, 162, 0.6);
+            border-color: #ea80fc;
+        }
+        
+        #game-over {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 2s;
+            z-index: 100;
+        }
+        #game-over.visible {
+            opacity: 1;
+            pointer-events: auto;
+        }
+        #game-over h1 {
+            font-size: 4rem;
+            color: #ff3d00;
+            text-shadow: 0 0 30px #ff3d00;
+            margin-bottom: 20px;
+            text-align: center;
+            font-family: 'Arial Black', sans-serif;
+        }
+        .restart-btn {
+            padding: 15px 40px;
+            font-size: 1.2rem;
+            background: white;
+            color: black;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            box-shadow: 0 0 20px rgba(255,255,255,0.5);
+        }
+        .restart-btn:hover {
+            background: #eee;
+            transform: scale(1.05);
+        }
+
+        @media (max-width: 600px) {
+            #ui-container {
+                width: 90%;
+                padding: 10px;
+                bottom: 20px;
+                gap: 8px;
+            }
+            .tool-btn {
+                padding: 10px;
+                font-size: 20px;
+                flex: 1;
+                min-width: auto;
+            }
+            #game-over h1 {
+                font-size: 2.5rem;
+            }
+        }
+    </style>
+    <!-- Three.js & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+
+    <div id="hud">
+        <div id="planet-name">TARGET: TERRA</div>
+        <div id="health-text">PLANETARY INTEGRITY</div>
+        <div id="health-bar-container">
+            <div id="health-bar"></div>
+        </div>
+    </div>
+
+    <div id="ui-container">
+        <button class="tool-btn active" id="btn-meteor" onclick="setTool('meteor')" title="Meteor (隕石)">☄️</button>
+        <button class="tool-btn" id="btn-laser" onclick="setTool('laser')" title="Laser (レーザー)">⚡</button>
+        <button class="tool-btn" id="btn-nuke" onclick="setTool('nuke')" title="Nuclear Bomb (核爆弾)">☢️</button>
+        <button class="tool-btn" id="btn-alien" onclick="toggleAlien()" title="Alien Invasion (エイリアン)">🛸</button>
+        <button class="tool-btn" style="background:rgba(33,150,243,0.3)" onclick="resetGame()" title="New Planet">🪐</button>
+    </div>
+
+    <div id="game-over">
+        <h1>PLANET DESTROYED</h1>
+        <button class="restart-btn" onclick="resetGame()">FIND NEW PLANET</button>
+    </div>
+
+    <div id="canvas-container"></div>
+
+    <script>
+        // --- Configuration ---
+        const CONFIG = {
+            earthRadius: 5,
+            textureSize: 1024,
+            damage: {
+                meteor: 5,
+                laser: 0.5,
+                nuke: 35,
+                alien: 1
+            }
+        };
+
+        const PLANET_TYPES = [
+            { name: 'TERRA (Earth-like)', ocean: '#0d47a1', land: '#2e7d32', ice: '#ffffff', atmosphere: 0x44aaff, cloud: 'rgba(255,255,255,0.4)', specular: 0x333333 },
+            { name: 'ARES (Mars-like)', ocean: '#5d4037', land: '#8d6e63', ice: '#d7ccc8', atmosphere: 0xffcc80, cloud: 'rgba(255,200,100,0.2)', specular: 0x111111 },
+            { name: 'FROST (Ice World)', ocean: '#1a237e', land: '#90caf9', ice: '#e3f2fd', atmosphere: 0xe3f2fd, cloud: 'rgba(255,255,255,0.6)', specular: 0xaaaaaa },
+            { name: 'XENON (Alien)', ocean: '#311b92', land: '#00bfa5', ice: '#e1bee7', atmosphere: 0xd500f9, cloud: 'rgba(50,255,50,0.2)', specular: 0x00ff00 },
+            { name: 'INFERNO (Magma)', ocean: '#b71c1c', land: '#212121', ice: '#ff5722', atmosphere: 0xff3d00, cloud: 'rgba(50,50,50,0.8)', specular: 0xff0000 },
+            { name: 'MIDNIGHT (Dark)', ocean: '#000000', land: '#1565c0', ice: '#304ffe', atmosphere: 0x2962ff, cloud: 'rgba(100,100,255,0.1)', specular: 0x8888ff }
+        ];
+
+        // --- Global Variables ---
+        let scene, camera, renderer, controls;
+        let earthMesh, earthTexture, earthCtx;
+        let atmosphereMesh;
+        let starField;
+        let raycaster, mouse;
+        
+        let currentTool = 'meteor';
+        let earthHealth = 100;
+        let isDestroyed = false;
+        let isAlienActive = false;
+        let isFiring = false;
+        let currentPlanet = PLANET_TYPES[0];
+        
+        // Entity Lists
+        const projectiles = [];
+        const particles = [];
+        const ufos = [];
+        const aliensGroup = new THREE.Group();
+
+        // --- Initialization ---
+        function init() {
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x050505, 0.015);
+
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 20;
+            camera.position.y = 8;
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            // Controls
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.enablePan = false;
+            controls.minDistance = 8;
+            controls.maxDistance = 50;
+
+            // Lighting
+            const ambientLight = new THREE.AmbientLight(0x404040, 0.6);
+            scene.add(ambientLight);
+
+            const sunLight = new THREE.DirectionalLight(0xffffff, 1.2);
+            sunLight.position.set(20, 10, 20);
+            sunLight.castShadow = true;
+            scene.add(sunLight);
+            
+            const rimLight = new THREE.SpotLight(0x4455ff, 5);
+            rimLight.position.set(-20, 0, -10);
+            rimLight.lookAt(0,0,0);
+            scene.add(rimLight);
+
+            // Objects
+            createEarth();
+            createAtmosphere();
+            createStars();
+            scene.add(aliensGroup);
+
+            raycaster = new THREE.Raycaster();
+            mouse = new THREE.Vector2();
+
+            // Event Listeners
+            window.addEventListener('resize', onWindowResize, false);
+            const canvas = renderer.domElement;
+            
+            // Pointer Events for both Mouse and Touch
+            canvas.addEventListener('pointerdown', onPointerDown);
+            canvas.addEventListener('pointermove', onPointerMove);
+            canvas.addEventListener('pointerup', onPointerUp);
+            canvas.addEventListener('pointercancel', onPointerUp);
+            canvas.addEventListener('pointerleave', onPointerUp);
+
+            animate();
+        }
+
+        // --- Earth Generation ---
+        function createEarth() {
+            const canvas = document.createElement('canvas');
+            canvas.width = CONFIG.textureSize;
+            canvas.height = CONFIG.textureSize / 2;
+            earthCtx = canvas.getContext('2d');
+            
+            generateMapTexture();
+
+            earthTexture = new THREE.CanvasTexture(canvas);
+            
+            const geometry = new THREE.SphereGeometry(CONFIG.earthRadius, 64, 64);
+            const material = new THREE.MeshPhongMaterial({
+                map: earthTexture,
+                shininess: 5,
+                specular: new THREE.Color(currentPlanet.specular),
+                bumpMap: earthTexture,
+                bumpScale: 0.1
+            });
+
+            earthMesh = new THREE.Mesh(geometry, material);
+            earthMesh.castShadow = true;
+            earthMesh.receiveShadow = true;
+            scene.add(earthMesh);
+        }
+
+        function generateMapTexture() {
+            const width = CONFIG.textureSize;
+            const height = CONFIG.textureSize / 2;
+            
+            earthCtx.fillStyle = currentPlanet.ocean;
+            earthCtx.fillRect(0, 0, width, height);
+
+            earthCtx.fillStyle = currentPlanet.land;
+            // Procedural Continents
+            const seed = Math.random() * 100;
+            for (let i = 0; i < 30; i++) {
+                const cx = Math.random() * width;
+                const cy = Math.random() * height;
+                const r = Math.random() * (width / 8) + 20;
+                
+                earthCtx.beginPath();
+                earthCtx.arc(cx, cy, r, 0, Math.PI*2);
+                earthCtx.fill();
+                
+                // Add noise
+                for(let j=0; j<8; j++){
+                    earthCtx.beginPath();
+                    earthCtx.arc(cx + (Math.random()-0.5)*r*1.8, cy + (Math.random()-0.5)*r*1.8, r*0.6, 0, Math.PI*2);
+                    earthCtx.fill();
+                }
+            }
+            
+            // Ice Caps
+            earthCtx.fillStyle = currentPlanet.ice;
+            earthCtx.fillRect(0, 0, width, 50);
+            earthCtx.fillRect(0, height - 50, width, 50);
+
+            // Cloud bands (simple)
+            earthCtx.fillStyle = currentPlanet.cloud;
+            for(let i=0; i<5; i++){
+                const y = Math.random() * height;
+                const h = Math.random() * 30 + 10;
+                earthCtx.fillRect(0, y, width, h);
+            }
+
+            if(earthTexture) earthTexture.needsUpdate = true;
+        }
+
+        function createAtmosphere() {
+            const geometry = new THREE.SphereGeometry(CONFIG.earthRadius + 0.2, 64, 64);
+            const material = new THREE.MeshPhongMaterial({
+                color: currentPlanet.atmosphere,
+                transparent: true,
+                opacity: 0.2,
+                side: THREE.BackSide,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            atmosphereMesh = new THREE.Mesh(geometry, material);
+            scene.add(atmosphereMesh);
+        }
+
+        function createStars() {
+            const starGeo = new THREE.BufferGeometry();
+            const starCount = 2000;
+            const posArray = new Float32Array(starCount * 3);
+            for(let i = 0; i < starCount * 3; i++) {
+                const r = 100 + Math.random() * 300;
+                const theta = 2 * Math.PI * Math.random();
+                const phi = Math.acos(2 * Math.random() - 1);
+                posArray[i] = r * Math.sin(phi) * Math.cos(theta);
+                posArray[i+1] = r * Math.sin(phi) * Math.sin(theta);
+                posArray[i+2] = r * Math.cos(phi);
+            }
+            starGeo.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+            const starMat = new THREE.PointsMaterial({color: 0xffffff, size: 0.5});
+            starField = new THREE.Points(starGeo, starMat);
+            scene.add(starField);
+        }
+
+        // --- Alien UFO Logic ---
+        function toggleAlien() {
+            if (isDestroyed) return;
+            isAlienActive = !isAlienActive;
+            const btn = document.getElementById('btn-alien');
+            
+            if (isAlienActive) {
+                btn.classList.add('alien-active');
+                spawnAlienFleet();
+            } else {
+                btn.classList.remove('alien-active');
+                removeAlienFleet();
+            }
+        }
+
+        function spawnAlienFleet() {
+            for (let i = 0; i < 8; i++) {
+                const ufoGeo = new THREE.ConeGeometry(0.5, 0.2, 16);
+                const ufoMat = new THREE.MeshStandardMaterial({ color: 0xaaaaaa, metalness: 0.8, roughness: 0.2 });
+                const ufo = new THREE.Mesh(ufoGeo, ufoMat);
+                
+                const cockGeo = new THREE.SphereGeometry(0.2, 8, 8);
+                const cockMat = new THREE.MeshBasicMaterial({ color: 0x00ff00 });
+                const cockpit = new THREE.Mesh(cockGeo, cockMat);
+                cockpit.position.y = -0.1;
+                ufo.add(cockpit);
+
+                const angle = (i / 8) * Math.PI * 2;
+                const radius = CONFIG.earthRadius + 3 + Math.random() * 2;
+                
+                ufo.position.set(Math.cos(angle) * radius, (Math.random()-0.5)*4, Math.sin(angle) * radius);
+                ufo.lookAt(0,0,0);
+                
+                ufo.userData = {
+                    angle: angle,
+                    radius: radius,
+                    speed: 0.01 + Math.random() * 0.01,
+                    yOffset: (Math.random()-0.5) * 0.02,
+                    nextFire: Math.random() * 100
+                };
+
+                aliensGroup.add(ufo);
+                ufos.push(ufo);
+            }
+        }
+
+        function removeAlienFleet() {
+            while(ufos.length > 0){
+                const ufo = ufos.pop();
+                aliensGroup.remove(ufo);
+            }
+        }
+
+        function updateAliens() {
+            if (!isAlienActive || isDestroyed) return;
+
+            ufos.forEach(ufo => {
+                ufo.userData.angle += ufo.userData.speed;
+                ufo.position.x = Math.cos(ufo.userData.angle) * ufo.userData.radius;
+                ufo.position.z = Math.sin(ufo.userData.angle) * ufo.userData.radius;
+                ufo.position.y += ufo.userData.yOffset;
+                ufo.lookAt(0,0,0);
+                ufo.rotateX(Math.PI / 2);
+
+                ufo.userData.nextFire--;
+                if (ufo.userData.nextFire <= 0) {
+                    ufo.userData.nextFire = 60 + Math.random() * 120;
+                    fireAlienBeam(ufo.position);
+                }
+            });
+        }
+
+        function fireAlienBeam(startPos) {
+            const direction = new THREE.Vector3(0,0,0).sub(startPos).normalize();
+            raycaster.set(startPos, direction);
+            const intersects = raycaster.intersectObject(earthMesh);
+
+            if (intersects.length > 0) {
+                const target = intersects[0].point;
+                const uv = intersects[0].uv;
+
+                const geometry = new THREE.BufferGeometry().setFromPoints([startPos, target]);
+                const material = new THREE.LineBasicMaterial({ color: 0xaa00ff, linewidth: 2, transparent: true, opacity: 0.8 });
+                const line = new THREE.Line(geometry, material);
+                scene.add(line);
+                setTimeout(() => { 
+                    scene.remove(line); 
+                    geometry.dispose(); 
+                    material.dispose();
+                }, 100);
+
+                createCrater(uv, 8, 'alien');
+                spawnParticles(target, 3, 0xaa00ff);
+                takeDamage(CONFIG.damage.alien);
+            }
+        }
+
+        // --- Interaction ---
+        function setTool(tool) {
+            currentTool = tool;
+            document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+            if(tool !== 'alien') {
+                const btn = document.getElementById(`btn-${tool}`);
+                if(btn) btn.classList.add('active');
+            }
+        }
+
+        function onPointerDown(event) {
+            if(isDestroyed) return;
+
+            const rect = renderer.domElement.getBoundingClientRect();
+            mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObject(earthMesh);
+
+            if (intersects.length > 0) {
+                controls.enabled = false;
+                isFiring = true;
+                handleImpact(intersects[0]);
+            } else {
+                controls.enabled = true;
+            }
+        }
+
+        function onPointerMove(event) {
+            if (!isFiring || isDestroyed) return;
+            if (currentTool === 'laser') {
+                const rect = renderer.domElement.getBoundingClientRect();
+                mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+                mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+                
+                raycaster.setFromCamera(mouse, camera);
+                const intersects = raycaster.intersectObject(earthMesh);
+                if(intersects.length > 0) handleImpact(intersects[0]);
+            }
+        }
+
+        function onPointerUp(event) {
+            isFiring = false;
+            controls.enabled = true;
+        }
+
+        function handleImpact(intersect) {
+            if (currentTool === 'meteor') {
+                if(!isFiring) return;
+                spawnProjectile(intersect.point, intersect.uv, 'meteor');
+                isFiring = false;
+            } else if (currentTool === 'nuke') {
+                if(!isFiring) return;
+                spawnProjectile(intersect.point, intersect.uv, 'nuke');
+                isFiring = false;
+            } else if (currentTool === 'laser') {
+                fireLaser(intersect.point, intersect.uv);
+                takeDamage(CONFIG.damage.laser);
+            }
+        }
+
+        // --- Weapon Systems ---
+        function spawnProjectile(target, uv, type) {
+            const startPos = target.clone().normalize().multiplyScalar(25);
+            startPos.x += (Math.random() - 0.5) * 5;
+            startPos.y += (Math.random() - 0.5) * 5;
+
+            let mesh;
+            if (type === 'meteor') {
+                const geo = new THREE.DodecahedronGeometry(0.4, 0);
+                const mat = new THREE.MeshStandardMaterial({ color: 0x5d4037 });
+                mesh = new THREE.Mesh(geo, mat);
+            } else if (type === 'nuke') {
+                mesh = new THREE.Group();
+                const body = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 1), new THREE.MeshStandardMaterial({color:0xffffff}));
+                body.rotation.x = Math.PI/2;
+                const head = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.4), new THREE.MeshStandardMaterial({color:0xff0000}));
+                head.rotation.x = Math.PI/2;
+                head.position.z = 0.7;
+                mesh.add(body);
+                mesh.add(head);
+            }
+
+            mesh.position.copy(startPos);
+            mesh.lookAt(target);
+            
+            const speed = type === 'nuke' ? 0.3 : 0.8;
+
+            mesh.userData = {
+                type: type,
+                target: target,
+                velocity: target.clone().sub(startPos).normalize().multiplyScalar(speed),
+                uv: uv
+            };
+            
+            scene.add(mesh);
+            projectiles.push(mesh);
+        }
+
+        function fireLaser(point, uv) {
+            const source = camera.position.clone().add(new THREE.Vector3(2, -2, -5));
+            const geometry = new THREE.BufferGeometry().setFromPoints([source, point]);
+            const material = new THREE.LineBasicMaterial({ color: 0x00ff00, transparent: true, opacity: 0.5 });
+            const line = new THREE.Line(geometry, material);
+            scene.add(line);
+            setTimeout(() => { 
+                scene.remove(line); 
+                geometry.dispose(); 
+                material.dispose();
+            }, 40);
+
+            createCrater(uv, 10, 'laser');
+            spawnParticles(point, 2, 0x00ff00);
+        }
+
+        function createCrater(uv, size, type) {
+            const width = CONFIG.textureSize;
+            const height = CONFIG.textureSize / 2;
+            const cx = Math.floor(uv.x * width);
+            const cy = Math.floor((1 - uv.y) * height);
+            
+            earthCtx.save();
+            earthCtx.beginPath();
+            earthCtx.arc(cx, cy, size, 0, Math.PI * 2);
+            
+            const gradient = earthCtx.createRadialGradient(cx, cy, size * 0.1, cx, cy, size);
+            
+            if (type === 'laser') {
+                gradient.addColorStop(0, 'rgba(255, 255, 0, 0.8)');
+                gradient.addColorStop(1, 'rgba(0, 0, 0, 0.5)');
+            } else if (type === 'nuke') {
+                gradient.addColorStop(0, 'rgba(255, 255, 255, 1)'); 
+                gradient.addColorStop(0.3, 'rgba(255, 0, 0, 1)');
+                gradient.addColorStop(0.6, 'rgba(50, 50, 50, 1)'); 
+                gradient.addColorStop(1, 'rgba(0, 0, 0, 1)');
+            } else {
+                gradient.addColorStop(0, 'rgba(255, 87, 34, 1)');
+                gradient.addColorStop(1, 'rgba(20, 20, 20, 0.8)');
+            }
+            
+            earthCtx.fillStyle = gradient;
+            earthCtx.fill();
+            earthCtx.restore();
+            earthTexture.needsUpdate = true;
+        }
+
+        // --- Damage & Health System ---
+        function takeDamage(amount) {
+            if (isDestroyed) return;
+            earthHealth -= amount;
+            if (earthHealth < 0) earthHealth = 0;
+            
+            const bar = document.getElementById('health-bar');
+            bar.style.width = earthHealth + '%';
+            
+            if (earthHealth > 50) {
+                bar.style.background = `linear-gradient(90deg, #4caf50, #8bc34a)`;
+            } else if (earthHealth > 20) {
+                bar.style.background = `linear-gradient(90deg, #ff9800, #ffc107)`;
+            } else {
+                bar.style.background = `linear-gradient(90deg, #f44336, #ff5252)`;
+                atmosphereMesh.material.color.setHex(0xff0000);
+                atmosphereMesh.material.opacity = 0.3 + Math.random() * 0.2;
+            }
+
+            if (earthHealth <= 0) {
+                destroyEarth();
+            }
+        }
+
+        function destroyEarth() {
+            if (isDestroyed) return;
+            isDestroyed = true;
+            
+            earthMesh.visible = false;
+            atmosphereMesh.visible = false;
+            
+            const chunkCount = 300;
+            for(let i=0; i<chunkCount; i++) {
+                const size = Math.random() * 0.8 + 0.2;
+                const geo = new THREE.DodecahedronGeometry(size, 0);
+                // Use planet specific debris colors
+                const color = Math.random() > 0.5 ? currentPlanet.land : 0x555555;
+                const mat = new THREE.MeshBasicMaterial({ color: color });
+                const chunk = new THREE.Mesh(geo, mat);
+                
+                chunk.position.set((Math.random()-0.5)*2, (Math.random()-0.5)*2, (Math.random()-0.5)*2);
+                
+                const velocity = new THREE.Vector3(
+                    Math.random()-0.5, Math.random()-0.5, Math.random()-0.5
+                ).normalize().multiplyScalar(Math.random() * 1.5 + 0.5);
+                
+                scene.add(chunk);
+                particles.push({
+                    mesh: chunk,
+                    velocity: velocity,
+                    life: 200,
+                    isChunk: true
+                });
+            }
+
+            const flashLight = new THREE.PointLight(0xffaa00, 20, 100);
+            scene.add(flashLight);
+            
+            document.getElementById('ui-container').style.display = 'none';
+            document.getElementById('hud').style.display = 'none';
+            document.getElementById('game-over').classList.add('visible');
+            
+            removeAlienFleet();
+        }
+
+        function resetGame() {
+            isDestroyed = false;
+            earthHealth = 100;
+            
+            // Random Planet Selection
+            let newPlanet;
+            do {
+                newPlanet = PLANET_TYPES[Math.floor(Math.random() * PLANET_TYPES.length)];
+            } while (newPlanet === currentPlanet && PLANET_TYPES.length > 1);
+            
+            currentPlanet = newPlanet;
+
+            // UI Updates
+            document.getElementById('planet-name').innerText = `TARGET: ${currentPlanet.name}`;
+            document.getElementById('health-bar').style.width = '100%';
+            document.getElementById('game-over').classList.remove('visible');
+            document.getElementById('ui-container').style.display = 'flex';
+            document.getElementById('hud').style.display = 'block';
+            document.getElementById('health-bar').style.background = `linear-gradient(90deg, #4caf50, #8bc34a)`;
+            
+            // Earth Updates
+            earthMesh.visible = true;
+            atmosphereMesh.visible = true;
+            
+            // Update Atmosphere Color
+            atmosphereMesh.material.color.setHex(currentPlanet.atmosphere);
+            atmosphereMesh.material.opacity = 0.2;
+            
+            // Update Specular (shininess of ocean)
+            earthMesh.material.specular.setHex(currentPlanet.specular);
+
+            generateMapTexture();
+            
+            // Cleanup
+            particles.forEach(p => {
+                if(p.mesh) scene.remove(p.mesh);
+                if(p.geometry) p.geometry.dispose();
+            });
+            particles.length = 0;
+            
+            projectiles.forEach(p => scene.remove(p));
+            projectiles.length = 0;
+
+            isAlienActive = false;
+            document.getElementById('btn-alien').classList.remove('alien-active');
+            removeAlienFleet();
+        }
+
+        // --- Particles & FX ---
+        function spawnParticles(pos, count, color, isBigExplosion = false) {
+            for(let i=0; i<count; i++) {
+                const geo = new THREE.BoxGeometry(0.2, 0.2, 0.2);
+                const mat = new THREE.MeshBasicMaterial({ color: color });
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.position.copy(pos);
+                
+                const velocity = new THREE.Vector3(
+                    Math.random()-0.5, Math.random()-0.5, Math.random()-0.5
+                ).normalize().multiplyScalar(isBigExplosion ? 1.0 : 0.3);
+                
+                if (isBigExplosion) velocity.add(pos.clone().normalize().multiplyScalar(0.5));
+                
+                scene.add(mesh);
+                particles.push({ mesh: mesh, velocity: velocity, life: 60 });
+            }
+        }
+
+        // --- Main Loop ---
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            updateAliens();
+
+            if(!isDestroyed && !isFiring && !isAlienActive) earthMesh.rotation.y += 0.0005;
+
+            for (let i = projectiles.length - 1; i >= 0; i--) {
+                const p = projectiles[i];
+                p.position.add(p.userData.velocity);
+                p.lookAt(p.position.clone().add(p.userData.velocity));
+                
+                if (p.position.distanceTo(p.userData.target) < 0.8) {
+                    if (p.userData.type === 'nuke') {
+                        createCrater(p.userData.uv, 80, 'nuke');
+                        spawnParticles(p.userData.target, 50, 0xff5722, true);
+                        spawnParticles(p.userData.target, 30, 0x333333, true);
+                        takeDamage(CONFIG.damage.nuke);
+                        
+                        const light = new THREE.PointLight(0xffffff, 5, 50);
+                        light.position.copy(p.userData.target.clone().multiplyScalar(1.1));
+                        scene.add(light);
+                        setTimeout(()=>scene.remove(light), 200);
+
+                    } else {
+                        createCrater(p.userData.uv, 40, 'meteor');
+                        spawnParticles(p.userData.target, 15, 0xff5722);
+                        takeDamage(CONFIG.damage.meteor);
+                    }
+
+                    scene.remove(p);
+                    projectiles.splice(i, 1);
+                }
+            }
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.mesh.position.add(p.velocity);
+                p.mesh.rotation.x += 0.1;
+                p.mesh.rotation.y += 0.1;
+                p.life--;
+                
+                const scale = p.life / 60;
+                p.mesh.scale.set(scale, scale, scale);
+                
+                if(p.life <= 0) {
+                    scene.remove(p.mesh);
+                    particles.splice(i, 1);
+                }
+            }
+            
+            renderer.render(scene, camera);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        init();
+    </script>
+</body>
+</html>
